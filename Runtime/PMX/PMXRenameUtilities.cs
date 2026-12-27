@@ -201,6 +201,7 @@ namespace UMT
             string[] rigidBodyNames = BuildRenamedNames(GetOriginalNames(model.rigidBodies), renameLists.renameList, umtResources, false);
             string[] jointNames = BuildRenamedNames(GetOriginalNames(model.joints), renameLists.renameList, umtResources, false);
             boneNames = BuildUniqueBoneNames(model, boneNames);
+            MakeHumanBoneNamesUnique(model, boneNames, PMXAvatarBuilder.GetSourceBoneNames(umtResources));
 
             PMXRenameResult result = new PMXRenameResult();
             for (int i = 0; i < model.materials.Length; ++i)
@@ -281,6 +282,7 @@ namespace UMT
             string[] jointNames = BuildRenamedNames(GetOriginalNames(model.joints), renameLists.renameList, umtResources, false);
             await YieldIfNeeded(frameBudget);
             boneNames = BuildUniqueBoneNames(model, boneNames);
+            MakeHumanBoneNamesUnique(model, boneNames, PMXAvatarBuilder.GetSourceBoneNames(umtResources));
             await YieldIfNeeded(frameBudget);
 
             PMXRenameResult result = new PMXRenameResult();
@@ -460,6 +462,44 @@ namespace UMT
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Makes every name used by the humanoid avatar mapping unique across the whole model. Unique sibling names are not enough for Unity:
+        /// AvatarBuilder looks human bones up by name and rejects the avatar when, for example, a child of leftShoulder is also named leftShoulder.
+        /// The bone the avatar mapping picks (the first match in PMX order) keeps the name and the others get a numeric suffix, so models without such duplicates are unchanged.
+        /// </summary>
+        /// <param name="model">PMX model providing the original bone names.</param>
+        /// <param name="names">Renamed bone names in PMX bone order, modified in place.</param>
+        /// <param name="humanSourceNames">Bone names the humanoid avatar mapping looks for.</param>
+        private static void MakeHumanBoneNamesUnique(PMXModel model, string[] names, IReadOnlyList<string> humanSourceNames)
+        {
+            HashSet<string> usedNames = new HashSet<string>(names, StringComparer.Ordinal);
+            foreach (string sourceName in humanSourceNames)
+            {
+                int keptIndex = -1;
+                for (int i = 0; i < names.Length && keptIndex < 0; ++i)
+                {
+                    if (names[i] == sourceName || model.bones[i].originalName.ToString() == sourceName || model.bones[i].originalNameEN.ToString() == sourceName)
+                    {
+                        keptIndex = i;
+                    }
+                }
+                if (keptIndex < 0 || string.IsNullOrEmpty(names[keptIndex]))
+                {
+                    continue;
+                }
+
+                string keptName = names[keptIndex];
+                for (int i = 0; i < names.Length; ++i)
+                {
+                    if (i != keptIndex && names[i] == keptName)
+                    {
+                        names[i] = PMXUtilities.GetUniqueName(keptName, usedNames.Contains);
+                        usedNames.Add(names[i]);
+                    }
+                }
+            }
         }
 
         private static int ResolveBoneDepth(PMXModel model, int boneIndex, int[] depths, byte[] states)

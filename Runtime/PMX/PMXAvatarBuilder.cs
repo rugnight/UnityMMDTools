@@ -137,6 +137,17 @@ namespace UMT
             return HasRequiredBones(mappedBones, config.requiredHumanBones);
         }
 
+        /// <summary>
+        /// Lists the PMX bone names the humanoid avatar mapping looks for, in mapping order.
+        /// </summary>
+        /// <param name="umtResources">Resources providing the avatar mapping configuration; may be null.</param>
+        /// <returns>The source bone names, or an empty array when no mapping is available.</returns>
+        internal static string[] GetSourceBoneNames(UMTResources umtResources)
+        {
+            PMXHumanBoneMapping[] mappings = umtResources != null ? LoadMappingConfig(umtResources)?.mappings : null;
+            return mappings == null ? Array.Empty<string>() : Array.ConvertAll(mappings, mapping => mapping.sourceBoneName);
+        }
+
         private static GameObject[] BuildBoneMapping(PMXModel model, Transform[] bones, IEnumerable<PMXHumanBoneMapping> mappings)
         {
             HashSet<Transform> usedTransforms = new HashSet<Transform>();

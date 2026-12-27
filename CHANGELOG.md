@@ -5,6 +5,12 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [0.5.1-r02.7] - 2026-12-27
+
+### Fixed
+
+- Humanoid avatar was rejected ("Ambiguous Transform ... Transform name mapped to a human bone must be unique") when another bone was renamed to the same name as a human bone. Romanization drops characters missing from the Japanese dictionary (for example simplified Chinese), so a helper bone under 左肩 could also become `leftShoulder`; bone names were only unique among siblings. Names used by the humanoid mapping are now unique across the model: the bone the mapping picks keeps the name, the others get a numeric suffix. Models without such duplicates are unchanged.
+
 ## [0.5.1-r02.6] - 2026-10-05
 
 ### Fixed
