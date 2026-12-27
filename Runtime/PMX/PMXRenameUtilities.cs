@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using Unity.Collections;
@@ -124,7 +125,6 @@ namespace UMT
 
         private static KawazuConverter m_KawazuConverter;
         private static UMTResources m_KawazuConverterResources;
-        private static string m_KawazuDictionaryPath;
         private static UMTResources m_PinyinDictionaryResources;
 
         /// <summary>
@@ -826,14 +826,17 @@ namespace UMT
 
             DisposeKawazuConverter();
 
-            string dictionaryPath = CreateDictionaryPath(dictionaryData.charBin, dictionaryData.matrixBin, dictionaryData.systemDictionary, dictionaryData.unknownDictionary);
+            string dictionaryPath = GetDictionaryPath(dictionaryData.charBin, dictionaryData.matrixBin, dictionaryData.systemDictionary, dictionaryData.unknownDictionary);
             m_KawazuConverter = new KawazuConverter(dictionaryPath);
-            m_KawazuDictionaryPath = dictionaryPath;
             m_KawazuConverterResources = umtResources;
             return m_KawazuConverter;
         }
 
-        private static string CreateDictionaryPath(byte[] charBin, byte[] matrixBin, byte[] systemDictionary, byte[] unknownDictionary)
+        /// <summary>
+        /// Returns a folder holding the dictionary as the files Kawazu needs. The folder is named after the contents and shared by every domain and process, so it is written once and never deleted
+        /// (static state does not survive a domain reload, so a per-use copy could not be cleaned up reliably).
+        /// </summary>
+        private static string GetDictionaryPath(byte[] charBin, byte[] matrixBin, byte[] systemDictionary, byte[] unknownDictionary)
         {
             if (charBin == null)
             {
@@ -855,13 +858,72 @@ namespace UMT
                 throw new ArgumentNullException(nameof(unknownDictionary));
             }
 
-            string path = Path.Combine(Application.temporaryCachePath, "UMT", "Kawazu", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(path);
-            File.WriteAllBytes(Path.Combine(path, "char.bin"), charBin);
-            File.WriteAllBytes(Path.Combine(path, "matrix.bin"), matrixBin);
-            File.WriteAllBytes(Path.Combine(path, "sys.dic"), systemDictionary);
-            File.WriteAllBytes(Path.Combine(path, "unk.dic"), unknownDictionary);
+            (string name, byte[] bytes)[] files = { ("char.bin", charBin), ("matrix.bin", matrixBin), ("sys.dic", systemDictionary), ("unk.dic", unknownDictionary) };
+            string root = Path.Combine(Application.temporaryCachePath, "UMT", "Kawazu");
+            string path = Path.Combine(root, "dic-" + HashFiles(files));
+            if (IsDictionaryComplete(path, files))
+            {
+                return path;
+            }
+
+            // Write elsewhere and rename, so that another process never sees a half-written dictionary.
+            string stagingPath = Path.Combine(root, Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(stagingPath);
+                foreach ((string name, byte[] bytes) in files)
+                {
+                    File.WriteAllBytes(Path.Combine(stagingPath, name), bytes);
+                }
+
+                if (Directory.Exists(path) && !IsDictionaryComplete(path, files))
+                {
+                    Directory.Delete(path, true);
+                }
+
+                Directory.Move(stagingPath, path);
+            }
+            catch (IOException) when (IsDictionaryComplete(path, files))
+            {
+                // Another process finished the same dictionary first.
+            }
+            finally
+            {
+                if (Directory.Exists(stagingPath))
+                {
+                    Directory.Delete(stagingPath, true);
+                }
+            }
+
             return path;
+        }
+
+        private static bool IsDictionaryComplete(string path, (string name, byte[] bytes)[] files)
+        {
+            foreach ((string name, byte[] bytes) in files)
+            {
+                FileInfo file = new FileInfo(Path.Combine(path, name));
+                if (!file.Exists || file.Length != bytes.Length)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static string HashFiles((string name, byte[] bytes)[] files)
+        {
+            using (SHA1 sha1 = SHA1.Create())
+            {
+                StringBuilder builder = new StringBuilder();
+                foreach ((string _, byte[] bytes) in files)
+                {
+                    builder.Append(BitConverter.ToString(sha1.ComputeHash(bytes)));
+                }
+
+                return BitConverter.ToString(sha1.ComputeHash(Encoding.ASCII.GetBytes(builder.ToString()))).Replace("-", "").ToLowerInvariant();
+            }
         }
 
         private static void DisposeKawazuConverter()
@@ -869,13 +931,6 @@ namespace UMT
             m_KawazuConverter?.Dispose();
             m_KawazuConverter = null;
             m_KawazuConverterResources = null;
-
-            if (!string.IsNullOrEmpty(m_KawazuDictionaryPath) && Directory.Exists(m_KawazuDictionaryPath))
-            {
-                Directory.Delete(m_KawazuDictionaryPath, true);
-            }
-
-            m_KawazuDictionaryPath = null;
         }
 
         private static string ToASCII(string value)

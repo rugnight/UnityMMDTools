@@ -5,6 +5,12 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [0.5.1-r02.8] - 2026-12-28
+
+### Fixed
+
+- Every domain reload (and editor exit) after a Japanese name was romanized left a 51 MB copy of the Kawazu dictionary in the temporary cache folder. The copy was a new randomly named folder whose path was only held in static state, so it could not be deleted afterwards. The dictionary is now written once to a folder named after its contents and reused by later domains and by other processes. Folders left by earlier versions are not removed.
+
 ## [0.5.1-r02.7] - 2026-12-27
 
 ### Fixed
