@@ -5,6 +5,12 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [0.5.1-r02.9] - 2026-12-28
+
+### Fixed
+
+- Torso collapsed under humanoid animation when two bones on the chain to a human bone were renamed to the same name (for example `-上半身2` and `+上半身2` both became `_chest`): the humanoid Animator puts the bones between human bones back to the avatar's skeleton pose, which it looks up by name, so both got one rest position. The ancestors of human bones now also get unique names across the model: the shallowest keeps the name, deeper chain bones and bones off the chain that share it get a numeric suffix. Models without such duplicates are unchanged.
+
 ## [0.5.1-r02.8] - 2026-12-28
 
 ### Fixed

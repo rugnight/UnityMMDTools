@@ -475,6 +475,7 @@ namespace UMT
         private static void MakeHumanBoneNamesUnique(PMXModel model, string[] names, IReadOnlyList<string> humanSourceNames)
         {
             HashSet<string> usedNames = new HashSet<string>(names, StringComparer.Ordinal);
+            List<int> keptIndices = new List<int>();
             foreach (string sourceName in humanSourceNames)
             {
                 int keptIndex = -1;
@@ -490,6 +491,7 @@ namespace UMT
                     continue;
                 }
 
+                keptIndices.Add(keptIndex);
                 string keptName = names[keptIndex];
                 for (int i = 0; i < names.Length; ++i)
                 {
@@ -498,6 +500,62 @@ namespace UMT
                         names[i] = PMXUtilities.GetUniqueName(keptName, usedNames.Contains);
                         usedNames.Add(names[i]);
                     }
+                }
+            }
+            MakeHumanChainNamesUnique(model, names, keptIndices, usedNames);
+        }
+
+        /// <summary>
+        /// Makes the names of the human bones' ancestors unique across the whole model too. The humanoid Animator puts the bones between human bones
+        /// back to the avatar's skeleton pose, which it looks up by name: when, for example, <c>-上半身2</c> (on the chain, offset upward) and <c>+上半身2</c>
+        /// (its child, no offset) are both renamed to <c>_chest</c>, both get the same rest position and the torso collapses.
+        /// The shallowest bone on the chain keeps the name (then PMX order); deeper chain bones and bones off the chain that share it get a numeric suffix.
+        /// </summary>
+        private static void MakeHumanChainNamesUnique(PMXModel model, string[] names, List<int> humanIndices, HashSet<string> usedNames)
+        {
+            int boneCount = model.bones.Length;
+            bool[] onChain = new bool[boneCount];
+            foreach (int human in humanIndices)
+            {
+                for (int i = human, guard = 0; i >= 0 && i < boneCount && !onChain[i] && guard < boneCount; i = model.bones[i].parentBoneIndex, ++guard)
+                {
+                    onChain[i] = true;
+                }
+            }
+
+            int[] depths = new int[boneCount];
+            byte[] states = new byte[boneCount];
+            List<int> chain = new List<int>();
+            for (int i = 0; i < boneCount; ++i)
+            {
+                if (onChain[i] && !string.IsNullOrEmpty(names[i]))
+                {
+                    ResolveBoneDepth(model, i, depths, states);
+                    chain.Add(i);
+                }
+            }
+            chain.Sort((left, right) =>
+            {
+                int depthComparison = depths[left].CompareTo(depths[right]);
+                return depthComparison != 0 ? depthComparison : left.CompareTo(right);
+            });
+
+            Dictionary<string, int> owners = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (int bone in chain)
+            {
+                if (owners.ContainsKey(names[bone]))
+                {
+                    names[bone] = PMXUtilities.GetUniqueName(names[bone], usedNames.Contains);
+                    usedNames.Add(names[bone]);
+                }
+                owners.Add(names[bone], bone);
+            }
+            for (int i = 0; i < boneCount; ++i)
+            {
+                if (!onChain[i] && names[i] != null && owners.ContainsKey(names[i]))
+                {
+                    names[i] = PMXUtilities.GetUniqueName(names[i], usedNames.Contains);
+                    usedNames.Add(names[i]);
                 }
             }
         }
